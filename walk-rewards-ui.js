@@ -103,3 +103,68 @@
   const originalMerge=mergeBackup;mergeBackup=function(a,b){return {...originalMerge(a,b),lwg_cards:R.mergeCards(a?.lwg_cards,b?.lwg_cards)};};
   const originalApply=applyBackupData;applyBackupData=function(data){lsSet(storageKey,R.mergeCards(data?.lwg_cards,cards()));originalApply(data);};
 })();
+
+// Preview-only: commit a stamp on a valid release, not on a later browser click.
+(function bindNextReleaseStamp(){
+  if(window.WALK_RELEASE_CHANNEL!=='preview'||!window.PointerEvent)return;
+  const btn=document.getElementById('btn-next'),screen=document.getElementById('screen-explain');
+  if(!btn||!screen)return;
+  const ramp=[15,70,20,60,25,50,30,40,35,30,45,25,55,25,65];
+  const rampMs=ramp.reduce((sum,n)=>sum+n,0);
+  let held=null,ownClicksUntil=-Infinity,releaseClick=false;
+  const ready=()=>!document.hidden&&!nextButtonLocked&&!btn.disabled&&screen.classList.contains('active');
+  function buzz(p){try{return navigator.vibrate?.(p)===true;}catch{return false;}}
+  function cancel(){
+    const p=held;if(!p)return;
+    held=null;ownClicksUntil=performance.now()+1200;clearTimeout(p.timer);delete btn.dataset.stampHeld;
+    if(p.buzzing)buzz(0);
+  }
+  function valid(p,e){
+    const r=btn.getBoundingClientRect();
+    return ready()&&currentCourse===p.course&&currentIdx===p.index&&
+      e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom&&
+      Math.hypot(e.clientX-p.x,e.clientY-p.y)<=12;
+  }
+  // Never prevent the native scroll/pinch gesture. Prevent only the stamp's text callout.
+  btn.style.touchAction='manipulation';btn.style.userSelect='none';
+  btn.style.webkitUserSelect='none';btn.style.webkitTouchCallout='none';
+  btn.addEventListener('pointerdown',e=>{
+    if(!e.isTrusted||!e.isPrimary||e.button!==0||held||!ready())return;
+    guard.takeRecords(); // discard mutations from before this press (e.g. the previous unlock)
+    const p=held={id:e.pointerId,x:e.clientX,y:e.clientY,course:currentCourse,index:currentIdx,started:null,buzzing:false,timer:null};
+    btn.dataset.stampHeld='true';buzz(0);
+    p.timer=setTimeout(()=>{
+      if(held!==p)return;
+      if(!ready()||currentCourse!==p.course||currentIdx!==p.index){cancel();return;}
+      p.started=performance.now();p.buzzing=buzz(ramp);
+    },60);
+    try{btn.setPointerCapture(p.id);}catch{}
+  });
+  btn.addEventListener('pointermove',e=>{if(held?.id===e.pointerId&&!valid(held,e))cancel();});
+  btn.addEventListener('pointerup',e=>{
+    const p=held;if(!e.isTrusted||!p||p.id!==e.pointerId)return;
+    if(!valid(p,e)){cancel();return;}
+    const charging=p.started!==null&&performance.now()-p.started<rampMs;
+    // Retire this gesture before navigation can change focus, screens or capture.
+    cancel();buzz(charging?[0,32,42]:42);
+    // Use the exact same activation as keyboard/assistive input (including the reward dialog).
+    releaseClick=true;try{btn.click();}finally{releaseClick=false;}
+  });
+  btn.addEventListener('click',e=>{
+    // The button.click() above and native keyboard/AT clicks have no physical pointer.
+    const fromPointer=!!(e.pointerType||e.detail>0||e.sourceCapabilities?.firesTouchEvents);
+    if(!ready()||(!releaseClick&&fromPointer&&(held||performance.now()<=ownClicksUntil))){
+      e.preventDefault();e.stopImmediatePropagation();
+    }
+  },true);
+  for(const type of ['pointercancel','lostpointercapture'])btn.addEventListener(type,e=>{if(held?.id===e.pointerId)cancel();});
+  btn.addEventListener('contextmenu',e=>{if(held)e.preventDefault();});
+  btn.addEventListener('blur',cancel);window.addEventListener('blur',cancel);
+  window.addEventListener('pagehide',cancel);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape')cancel();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});
+  const guard=new MutationObserver(()=>{if(held)cancel();});
+  // Observe state transitions, including a rapid lock/unlock or leave/return during a hold.
+  guard.observe(btn,{attributes:true,attributeFilter:['disabled']});
+  guard.observe(screen,{attributes:true,attributeFilter:['class']});
+})();
