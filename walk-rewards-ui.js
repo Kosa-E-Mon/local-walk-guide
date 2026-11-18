@@ -168,3 +168,68 @@
   guard.observe(btn,{attributes:true,attributeFilter:['disabled']});
   guard.observe(screen,{attributes:true,attributeFilter:['class']});
 })();
+
+// The existing explanation button keeps its label, action, gesture listeners and tab order.
+(function installWalkNextDock(){
+  if(window.WALK_RELEASE_CHANNEL!=='preview')return;
+  const screen=document.getElementById('screen-explain'),btn=document.getElementById('btn-next');
+  if(!screen||!btn||!screen.contains(btn))return;
+  const style=document.createElement('style');
+  style.textContent=`
+    .walk-next-dock{display:none;position:fixed;z-index:800;left:50%;bottom:0;transform:translateX(-50%);
+      width:100%;max-width:480px;box-sizing:border-box;background:var(--bg);border-top:1px solid var(--border);
+      padding:6px max(12px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));}
+    #screen-explain.active + .walk-next-dock{display:grid;}
+    #screen-explain.active{padding-bottom:calc(var(--walk-dock-height,calc(61px + env(safe-area-inset-bottom,0px))) + 8px);}
+    #screen-explain.active ~ .voice-notice{bottom:calc(var(--walk-dock-height,calc(61px + env(safe-area-inset-bottom,0px))) + 8px);}
+    .walk-next-dock > *{grid-area:1/1;min-width:0;}
+    .walk-next-dock #btn-next{margin:0;width:100%;min-height:48px;padding:8px 12px;line-height:1.35;letter-spacing:.08em;overflow-wrap:anywhere;}
+    .walk-next-dock #btn-next:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+    .walk-next-dock #btn-next:disabled,.walk-next-dock[data-guide] #btn-next{visibility:hidden;pointer-events:none;}
+    .walk-next-dock #btn-next:disabled{font-size:0;line-height:0;letter-spacing:0;}
+    .walk-next-dock #btn-next:disabled::after{content:attr(data-orig-text);font:var(--font-size-heading)/1.35 var(--font-title);letter-spacing:.08em;}
+    .walk-next-dock .walk-next-status{visibility:hidden;place-self:center;text-align:center;color:var(--muted);font-size:13px;line-height:1.45;pointer-events:none;}
+    .walk-next-dock #btn-next:disabled + .walk-next-status,.walk-next-dock[data-guide] .walk-next-status{visibility:visible;}
+  `;
+  document.head.append(style);
+  const dock=document.createElement('div'),status=document.createElement('span');
+  dock.className='walk-next-dock';status.className='walk-next-status';status.setAttribute('role','status');
+  screen.after(dock);dock.append(btn,status);
+  function updateStatus(){
+    const label=t('🔊 音声ガイド再生中…').replace(/^🔊\s*/u,'').replace(/(?:…|\.{3})$/u,'').trim();
+    if(status.textContent!==label)status.textContent=label;
+  }
+  function measure(){
+    const h=Math.ceil(dock.getBoundingClientRect().height);
+    if(h>0)document.body.style.setProperty('--walk-dock-height',h+'px');
+  }
+  updateStatus();
+  const observer=new MutationObserver(()=>{updateStatus();measure();});
+  observer.observe(screen,{attributes:true,attributeFilter:['class']});
+  observer.observe(btn,{attributes:true,attributeFilter:['disabled'],childList:true,subtree:true,characterData:true});
+  if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(dock);
+  else window.addEventListener('resize',measure);
+  measure();
+
+  // A configured time limit may unlock the native button before the initial audio ends.
+  // Wait for the original sequence callback; never start or stop sound from this view.
+  let initialGuide=null;
+  function endGuide(token){if(token===initialGuide){initialGuide=null;delete dock.dataset.guide;}}
+  const playInitial=playArriveSequence;
+  playArriveSequence=function(spot,onComplete){
+    if(!nextButtonLocked||onComplete!==unlockNextButton)return playInitial.apply(this,arguments);
+    const token=initialGuide={};dock.dataset.guide='';updateStatus();
+    try{
+      return playInitial.call(this,spot,function(...args){
+        if(token!==initialGuide)return; // an interrupted/superseded clip must not unlock the next arrival
+        endGuide(token);return onComplete.apply(this,args);
+      });
+    }catch(error){
+      if(token===initialGuide){endGuide(token);unlockNextButton();}
+      throw error;
+    }
+  };
+  const stop=stopVoice;
+  stopVoice=function(...args){endGuide(initialGuide);return stop.apply(this,args);};
+  btn.addEventListener('click',e=>{if(initialGuide){e.preventDefault();e.stopImmediatePropagation();}},true);
+})();
