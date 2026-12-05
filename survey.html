@@ -269,7 +269,8 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
     <input type="file" id="s-photo-in" accept="image/*" capture="environment" style="display:none" onchange="onPhoto('s',this)">
   </div>
 
-  <button class="btn-submit" onclick="submitSpot()">✅ スポットを登録</button>
+  <p class="form-label">この端末に下書きを保存します。スプレッドシートには送信しません。</p>
+  <button class="btn-submit" onclick="submitSpot()">💾 スポットを端末に保存</button>
   <div class="form-end"></div>
 </div>
 
@@ -359,21 +360,22 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
     <input type="file" id="f-photo-in" accept="image/*" capture="environment" style="display:none" onchange="onPhoto('f',this)">
   </div>
 
-  <button class="btn-submit" onclick="submitFac()">✅ 施設を登録</button>
+  <p class="form-label">この端末に下書きを保存します。スプレッドシートには送信しません。</p>
+  <button class="btn-submit" onclick="submitFac()">💾 施設を端末に保存</button>
   <div class="form-end"></div>
 </div>
 
 <!-- ========== 履歴 ========== -->
 <div class="screen" id="screen-hist">
-  <div class="sec-hdr" style="margin-bottom:10px;">登録済みデータ</div>
+  <div class="sec-hdr" style="margin-bottom:10px;">端末の下書き・同期したデータ</div>
   <div id="hist-list"></div>
 </div>
 
 <!-- ========== 設定 ========== -->
 <div class="screen" id="screen-sett">
-  <div class="sec-hdr">GAS 書き込み設定</div>
+  <div class="sec-hdr">コースのシート送信設定</div>
   <div class="sett-g">
-    <div class="sett-lbl">Google Apps Script URL</div>
+    <div class="sett-lbl">Google Apps Script URL（スポット・施設は端末保存のみ）</div>
     <textarea class="field-in" id="gas-url-in"
       style="font-family:var(--mono);font-size:11px;min-height:64px;resize:none;"
       placeholder="https://script.google.com/macros/s/…/exec"></textarea>
@@ -410,7 +412,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
 </div>
 
 </div><!-- /content -->
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 'use strict';
@@ -756,18 +758,11 @@ async function submitSpot(){
   });
   // Survey edits position/name/radii only; retain all Editor text, URLs and references.
   if(original)for(const key of Object.keys(original))if(!['spot_id','spot_name','lat','lng','approach_dist','arrive_dist'].includes(key))row[key]=original[key];
-  if(editing){
-    const idx=S.spots.findIndex(r=>r.spot_id===S.edit.id);
-    if(idx>=0) S.spots[idx]=row;
-    else S.spots.push(row);
-    S.edit=null;
-  }else{
-    S.spots.push(row);
-  }
-  lsj('spots',S.spots);
-  await gasWrite('spots',S.spots);
+  const rows=upsertLocalDraft(S.spots,'spot_id',editing?S.edit.id:id,row);
+  if(!saveLocalSurveyRows('spots',rows)) return;
+  S.edit=null;
   updBadge();
-  toast((editing?'✅ スポット「':'✅ スポット「')+name+'」を'+(editing?'更新':'登録'),'ok');
+  toast('「'+name+'」を端末に保存しました。シートは未変更です。','ok',5500);
   resetForm('s'); showTab('spot');
 }
 
@@ -792,25 +787,18 @@ async function submitFac(){
     // photo_urlは書き込まない: 空欄なら {facility_id}.webp が自動導出される(仮の.jpg名は導出を壊す)
     photo_url:'',
   };
-  if(editing){
-    const idx=S.facilities.findIndex(r=>r.facility_id===S.edit.id);
-    if(idx>=0) S.facilities[idx]=row;
-    else S.facilities.push(row);
-    S.edit=null;
-  }else{
-    S.facilities.push(row);
-  }
-  lsj('facilities',S.facilities);
-  await gasWrite('facilities',S.facilities);
+  const rows=upsertLocalDraft(S.facilities,'facility_id',editing?S.edit.id:id,row);
+  if(!saveLocalSurveyRows('facilities',rows)) return;
+  S.edit=null;
   updBadge();
-  toast((editing?'✅ 施設「':'✅ 施設「')+name+'」を'+(editing?'更新':'登録'),'ok');
+  toast('「'+name+'」を端末に保存しました。シートは未変更です。','ok',5500);
   resetForm('f'); showTab('hist');
 }
 
 function resetForm(p){
   if(S.edit&&((p==='s'&&S.edit.type==='spot')||(p==='f'&&S.edit.type==='facility'))) S.edit=null;
   const btn=document.querySelector(p==='s'?'#screen-spot .btn-submit':'#screen-fac .btn-submit');
-  if(btn) btn.textContent=p==='s'?'➕ スポットを登録':'➕ 施設を登録';
+  if(btn) btn.textContent=p==='s'?'💾 スポットを端末に保存':'💾 施設を端末に保存';
   ['id','name','fname'].forEach(f=>{
     const el=document.getElementById(p+'-'+f);
     if(el){el.value='';delete el.dataset.manual;}
@@ -841,13 +829,25 @@ function resetForm(p){
 // =========================================================
 // GAS
 // =========================================================
-async function gasWrite(sheet,rows){
-  if(!S.gasUrl) return;
+function upsertLocalDraft(rows,key,id,row){
+  const draft={...rows.find(r=>r[key]===id),...row,_survey_local_draft:true};
+  return rows.some(r=>r[key]===id)?rows.map(r=>r[key]===id?draft:r):[...rows,draft];
+}
+function saveLocalSurveyRows(sheet,rows){
   try{
-    await fetch(S.gasUrl,{method:'POST',mode:'no-cors',
-      headers:{'Content-Type':'text/plain'},
-      body:JSON.stringify({action:'write',sheet,rows})});
-  }catch(e){console.warn('GAS:',e);}
+    localStorage.setItem('sv_'+sheet,JSON.stringify(rows));
+    S[sheet]=rows;
+    return true;
+  }catch{
+    toast('端末に保存できませんでした。ブラウザーの保存設定や空き容量を確認してください。','err',6500);
+    return false;
+  }
+}
+function mergeSurveySync(sheetRows,localRows,key){
+  const previous=new Map(localRows.map(r=>[r[key],r]));
+  const remoteIds=new Set(sheetRows.map(r=>r[key]));
+  return [...sheetRows.map(r=>previous.get(r[key])?._survey_local_draft?previous.get(r[key]):r),
+    ...localRows.filter(r=>!remoteIds.has(r[key]))];
 }
 
 // =========================================================
@@ -856,8 +856,8 @@ async function gasWrite(sheet,rows){
 function renderHist(){
   const list=document.getElementById('hist-list');
   const all=[
-    ...S.spots.map(r=>({type:'spot',id:r.spot_id,name:r.spot_name,lat:r.lat,lng:r.lng,meta:'到着'+r.arrive_dist+'m / 接近'+r.approach_dist+'m'})),
-    ...S.facilities.map(r=>({type:'facility',id:r.facility_id,name:r.facility_name,lat:r.lat,lng:r.lng,meta:'通知'+r.trigger_dist+'m'}))
+    ...S.spots.map(r=>({type:'spot',draft:r._survey_local_draft,id:r.spot_id,name:r.spot_name,lat:r.lat,lng:r.lng,meta:'到着'+r.arrive_dist+'m / 接近'+r.approach_dist+'m'})),
+    ...S.facilities.map(r=>({type:'facility',draft:r._survey_local_draft,id:r.facility_id,name:r.facility_name,lat:r.lat,lng:r.lng,meta:'通知'+r.trigger_dist+'m'}))
   ];
   if(!all.length){
     list.innerHTML='<div class="h-empty"><span class="h-empty-ic">📭</span>まだ登録がありません</div>';
@@ -868,7 +868,7 @@ function renderHist(){
       <div class="h-badge ${it.type==='spot'?'spot':'fac'}">${it.type==='spot'?'スポット':'施設'}</div>
       <div class="h-info">
         <div class="h-id">${esc(it.id)}</div>
-        <div class="h-name">${esc(it.name)}</div>
+        <div class="h-name">${esc(it.name)}${it.draft?' <small>端末の下書き</small>':''}</div>
         <div class="h-meta">${esc(it.lat)}, ${esc(it.lng)} — ${esc(it.meta)}</div>
       </div>
       <button class="h-del h-edit" onclick="editItem('${it.type}','${esc(it.id)}')">編集</button>
@@ -895,7 +895,7 @@ function editItem(type,id){
     setEditCoords('s',row.lat,row.lng);
     checkId('s','spot');
     const btn=document.querySelector('#screen-spot .btn-submit');
-    if(btn) btn.textContent='💾 スポットを更新';
+    if(btn) btn.textContent='💾 端末のスポットを更新';
     showTab('spot');
   }else{
     document.getElementById('f-name').value=row.facility_name||'';
@@ -909,7 +909,7 @@ function editItem(type,id){
     setEditCoords('f',row.lat,row.lng);
     checkId('f','facility');
     const btn=document.querySelector('#screen-fac .btn-submit');
-    if(btn) btn.textContent='💾 施設を更新';
+    if(btn) btn.textContent='💾 端末の施設を更新';
     showTab('fac');
   }
   toast('編集モードにしました','ok');
@@ -926,11 +926,12 @@ function setEditCoords(p,lat,lng){
 }
 
 function delItem(type,id){
-  if(!confirm('「'+id+'」を削除しますか？')) return;
-  if(type==='spot'){S.spots=S.spots.filter(r=>r.spot_id!==id);lsj('spots',S.spots);gasWrite('spots',S.spots);}
-  else{S.facilities=S.facilities.filter(r=>r.facility_id!==id);lsj('facilities',S.facilities);gasWrite('facilities',S.facilities);}
+  if(!confirm('「'+id+'」をこの端末の一覧から削除しますか？ シートは変更しません。')) return;
+  const sheet=type==='spot'?'spots':'facilities';
+  const key=type==='spot'?'spot_id':'facility_id';
+  if(!saveLocalSurveyRows(sheet,S[sheet].filter(r=>r[key]!==id))) return;
   if(S.edit&&S.edit.id===id) S.edit=null;
-  updBadge(); renderHist(); toast('削除しました');
+  updBadge(); renderHist(); toast('この端末の一覧から削除しました。');
 }
 function updBadge(){
   const n=S.spots.length+S.facilities.length;
@@ -973,19 +974,17 @@ async function syncSheet(){
   try{
     const [sc,fc]=await Promise.all([fetchGviz(S.sheetId,'spots'),fetchGviz(S.sheetId,'facilities')]);
     const ss=parseCsv(sc), fs=parseCsv(fc);
-    const sids=new Set(ss.map(r=>r.spot_id)), fids=new Set(fs.map(r=>r.facility_id));
-    S.spots=[...ss,...S.spots.filter(r=>!sids.has(r.spot_id))];
-    S.facilities=[...fs,...S.facilities.filter(r=>!fids.has(r.facility_id))];
-    lsj('spots',S.spots); lsj('facilities',S.facilities); updBadge();
+    if(!saveLocalSurveyRows('spots',mergeSurveySync(ss,S.spots,'spot_id'))||!saveLocalSurveyRows('facilities',mergeSurveySync(fs,S.facilities,'facility_id'))) throw Error('端末に同期結果を保存できませんでした');
+    updBadge();
     setSt('sync-st','✅ 同期完了 スポット:'+S.spots.length+' / 施設:'+S.facilities.length,'ok');
     toast('同期完了','ok');
   }catch(e){setSt('sync-st','❌ '+e.message,'err');}
 }
 function clearData(type){
-  if(!confirm('削除しますか？')) return;
-  if(type==='all'||type==='spots'){S.spots=[];lsj('spots',[]);}
-  if(type==='all'||type==='facilities'){S.facilities=[];lsj('facilities',[]);}
-  updBadge(); toast('削除しました');
+  if(!confirm('この端末のデータを削除しますか？ シートは変更しません。')) return;
+  if((type==='all'||type==='spots')&&!saveLocalSurveyRows('spots',[])) return;
+  if((type==='all'||type==='facilities')&&!saveLocalSurveyRows('facilities',[])) return;
+  updBadge(); toast('この端末から削除しました。');
 }
 
 // =========================================================
@@ -1004,9 +1003,9 @@ function showTab(tab){
 // =========================================================
 // UTILITIES
 // =========================================================
-async function fetchGviz(sid,sheet){
+async function fetchGviz(sid,sheet,{fresh=false}={}){
   // headers=1: gvizの型推定による複数行ヘッダー巻き込みを防ぐ(本体index.htmlと同じ対策)
-  const r=await fetch('https://docs.google.com/spreadsheets/d/'+sid+'/gviz/tq?tqx=out:csv&sheet='+encodeURIComponent(sheet)+'&headers=1');
+  const r=await fetch('https://docs.google.com/spreadsheets/d/'+sid+'/gviz/tq?tqx=out:csv&sheet='+encodeURIComponent(sheet)+'&headers=1'+(fresh?'&_='+Date.now():''),fresh?{cache:'no-store'}:undefined);
   if(!r.ok) throw new Error('シート取得失敗: '+sheet);
   return (await r.text()).replace(/^\uFEFF/,'');
 }
@@ -1050,6 +1049,6 @@ function toast(msg,type='',dur=3000){
 init();
 </script>
 <script src="survey-tracker.js"></script>
-<script src="survey-course.js"></script>
+<script src="survey-course.js?v=20261205-save"></script>
 </body>
 </html>
