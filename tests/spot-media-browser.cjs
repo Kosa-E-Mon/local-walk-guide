@@ -90,7 +90,12 @@ const evidence=path.resolve(process.env.TEST_ARTIFACT_DIR||path.join(root,'..','
   const openRoute=async()=>{await editor.evaluate(()=>showTab('courses'));await editor.locator('.cc-head').first().click();await editor.getByRole('button',{name:'巡回順',exact:true}).first().click();};
   await openRoute();await editor.getByRole('button',{name:'音声を編集',exact:true}).first().click();
   assert.equal(await editor.evaluate(()=>currentTab),'spots');assert.equal(await editor.evaluate(()=>state.spots[selectedRow.spots].spot_id),'Kaneboshi');
-  assert.equal(await editor.locator('[data-key="audio_approach_txt"]').isVisible(),true);assert.equal(await editor.locator('[data-key="audio_arrive_url"]').isVisible(),true);
+  assert.equal(await editor.locator('[data-key="audio_arrive_txt"]').isVisible(),true);
+  assert.equal(await editor.locator('[data-key="audio_arrive_url"]').isVisible(),false);
+  await editor.locator('.spot-guide-settings summary').click();
+  assert.equal(await editor.locator('[data-key="audio_arrive_url"]').isVisible(),true);
+  await editor.getByLabel('案内の種類',{exact:true}).selectOption('approach');
+  assert.equal(await editor.locator('[data-key="audio_approach_txt"]').isVisible(),true);
   assert.match(await editor.locator('#notif').textContent(),/複数コースで共用中/);checks.push('コース巡回順から実スポット音声フォームへ移動・複数コース共用警告');
   await openRoute();editor.removeAllListeners('dialog');editor.on('dialog',d=>d.dismiss());
   const countBefore=await editor.evaluate(()=>state.spots.length);await editor.getByRole('button',{name:'別方向用に複製',exact:true}).first().click();
@@ -98,7 +103,7 @@ const evidence=path.resolve(process.env.TEST_ARTIFACT_DIR||path.join(root,'..','
   editor.removeAllListeners('dialog');editor.on('dialog',d=>d.type()==='prompt'?d.accept('Kaneboshi_north'):d.accept());
   await editor.getByRole('button',{name:'別方向用に複製',exact:true}).first().click();
   assert.equal(await editor.evaluate(()=>state.spots[selectedRow.spots].spot_id),'Kaneboshi_north');assert.equal(await editor.evaluate(()=>JSON.stringify(state.course_spots)===originalLinks),true);
-  assert.equal(await editor.locator('[data-key="audio_approach_txt"]').isVisible(),true);checks.push('コースから別方向複製成功・音声フォーム表示・元の巡回順を保持');
+  assert.equal(await editor.locator('[data-key="audio_arrive_txt"]').isVisible(),true);checks.push('コースから別方向複製成功・音声フォーム表示・元の巡回順を保持');
   for(const width of [1280,390]){
     await editor.setViewportSize({width,height:900});
     assert.equal(await editor.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'audio form overflow at '+width);

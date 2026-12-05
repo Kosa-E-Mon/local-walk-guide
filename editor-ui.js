@@ -1,5 +1,5 @@
 /* Presentation layer for the existing editor. All edits use its data and save pipeline. */
-const workspace = {ready:false, home:true, demo:false, connected:null, recordTab:{spots:'基本情報',facilities:'基本情報'}, search:{spots:'',facilities:''}, configSection:'', configSearch:''};
+const workspace = {ready:false, home:true, demo:false, connected:null, recordTab:{spots:'説明・音声',facilities:'基本情報'}, search:{spots:'',facilities:''}, configSection:'', configSearch:''};
 const UI_SHEETS=['config','courses','course_spots','spots','facilities'];
 const uiEl=id=>document.getElementById(id);
 function uiNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
@@ -217,6 +217,92 @@ function recordGroup(key){
   if(key.endsWith('_date'))return '公開期間';
   return '基本情報';
 }
+const spotGuideGroup='説明・音声';
+const spotGuideRoles={
+  arrive:['到着','到着したときに流れる音声'],approach:['接近','近づいたときに流れる音声'],
+  explain:['解説','到着後の解説音声'],start:['出発','出発するときに流れる音声'],
+  next:['次へ','次のスポットへ向かうときの音声'],goal:['ゴール','ゴールの案内音声']
+};
+function stopSpotGuidePreview(){
+  if(currentPlayBtn?.closest('.spot-guide'))stopAudio();
+}
+function mountSpotGuide(grid,fields){
+  const byKey=new Map(fields.map(f=>[f.querySelector('[data-key]')?.dataset.key,f]));
+  if(!byKey.has('description')||!byKey.has('audio_arrive_txt'))return null;
+  const host=uiNode('section','spot-guide');
+  host.setAttribute('aria-label',spotGuideGroup);
+  const owned=new Set();
+  const move=(field,to)=>{if(field){owned.add(field);to.append(field);}};
+  const rename=(field,text)=>{
+    field.querySelector('.record-field-label').firstChild.textContent=text;
+    field.querySelector('[data-key]').setAttribute('aria-label',text);
+  };
+  const description=byKey.get('description');
+  rename(description,'画面に出る説明文');
+  description.querySelector('textarea').rows=2;
+  move(description,host);
+  const audio=uiNode('section','spot-guide-audio');
+  const heading=uiNode('div','spot-guide-heading');
+  const title=uiNode('h3','');
+  const picker=uiNode('select','workspace-input');
+  picker.setAttribute('aria-label','案内の種類');
+  for(const [role,[name]] of Object.entries(spotGuideRoles))picker.add(new Option(name,role));
+  picker.value='arrive';
+  heading.append(title,picker);audio.append(heading);
+  const settings=uiNode('details','spot-guide-settings');
+  const summary=uiNode('summary','','録音済み音声の設定');
+  settings.append(summary);
+  const roles=new Map();
+  for(const [role,[name]] of Object.entries(spotGuideRoles)){
+    const script=byKey.get('audio_'+role+'_txt'),url=byKey.get('audio_'+role+'_url');
+    const input=script.querySelector('textarea'),source=url.querySelector('[data-key]');
+    const currentRow=()=>state.spots[Number(input.dataset.row)]||{};
+    const box=uiNode('div','spot-guide-role');
+    rename(script,name+'の原稿');input.rows=3;
+    input.placeholder='ここに読み上げる文章を入力';
+    input.addEventListener('input',stopSpotGuidePreview);
+    move(script,box);
+    const actions=uiNode('div','spot-guide-actions');
+    const draft=uiButton('書いた文章を聞く',()=>{
+      if(currentPlayBtn===draft){stopAudio();return;}
+      const text=input.value.trim();
+      if(!text){notify('先に原稿を入力してください');return;}
+      playAudio(Object.assign([],{fallback:text}),name+'の原稿（端末読み上げ）',draft);
+    },null,'btn btn-p btn-sm');
+    draft.dataset.idleText=draft.textContent;
+    const recorded=uiButton('音声素材を試す',()=>{
+      if(currentPlayBtn===recorded){stopAudio();return;}
+      const urls=editorSpotCandidates(currentRow().spot_id,'audio_'+role+'_url',source.value);
+      if(!urls.length){notify('この案内の音声素材はまだ設定されていません');return;}
+      // No text fallback here: the two preview buttons must never be mistaken for each other.
+      playAudio([...urls],name+'の音声素材',recorded,({audio})=>{
+        if(!audio)notify('音声素材を再生できませんでした。原稿は別のボタンで試せます。',true);
+      });
+    },null,'btn btn-o btn-sm');
+    recorded.dataset.idleText=recorded.textContent;recorded.dataset.previewSource='file';
+    actions.append(draft,recorded);box.append(actions);
+    audio.append(box);
+    const oldPlay=url.querySelector('.btn-play');oldPlay?.remove();
+    move(url,settings);
+    roles.set(role,{box,url,source});
+  }
+  const shared=byKey.get('shared_media_id');
+  shared?.querySelector('[data-key]')?.addEventListener('input',stopSpotGuidePreview);
+  move(shared,settings);
+  audio.append(settings,uiNode('p','spot-guide-note','原稿の試聴は端末の声です。音声素材がある場合はそちらが優先され、原稿だけ直しても音声素材は変わりません。'));
+  host.append(audio);grid.prepend(host);
+  function selectRole(){
+    stopSpotGuidePreview();
+    title.textContent=spotGuideRoles[picker.value][1];
+    for(const [role,{box,url}] of roles){box.hidden=url.hidden=role!==picker.value;}
+    const {source}=roles.get(picker.value);
+    summary.textContent='録音済み音声の設定'+(source.value.trim()?'（個別URLあり）':'');
+  }
+  picker.addEventListener('change',()=>{settings.open=false;selectRole();});
+  roles.forEach(({source})=>source.addEventListener('input',selectRole));
+  selectRole();
+  return {host,owned};
+}
 function enhanceRecordForm(){
   const form=document.querySelector('.record-form'),list=document.querySelector('.record-list');if(!form||!list)return;
   if(form.dataset.enhanced)return;form.dataset.enhanced='true';
@@ -225,10 +311,12 @@ function enhanceRecordForm(){
   const filter=()=>{workspace.search[sn]=search.value;const q=search.value.trim().toLowerCase();list.querySelectorAll('.record-list-item').forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(q));};
   search.oninput=filter;list.querySelector('.record-list-head').after(search);filter();
   const fields=[...form.querySelectorAll('.record-field')];if(!fields.length)return;
-  const groups=[...new Set(fields.map(f=>recordGroup(f.querySelector('[data-key]')?.dataset.key||'')))];
+  const guide=sn==='spots'?mountSpotGuide(form.querySelector('.record-form-grid'),fields):null;
+  const groupOf=f=>guide?.owned.has(f)?spotGuideGroup:recordGroup(f.querySelector('[data-key]')?.dataset.key||'');
+  const groups=[...new Set([...(guide?[spotGuideGroup]:[]),...fields.map(groupOf)])];
   if(!groups.includes(workspace.recordTab[sn]))workspace.recordTab[sn]=groups[0];
   const tabs=uiNode('div','field-tabs');tabs.setAttribute('aria-label','入力項目の分類');
-  function select(group){workspace.recordTab[sn]=group;tabs.querySelectorAll('button').forEach(b=>{const active=b.textContent===group;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});fields.forEach(f=>f.hidden=recordGroup(f.querySelector('[data-key]')?.dataset.key||'')!==group);if(group==='場所・距離'){document.body.classList.remove('panel-hidden');setTimeout(()=>leafletMap?.invalidateSize(),0);}}
+  function select(group){if(guide&&group!==spotGuideGroup)stopSpotGuidePreview();workspace.recordTab[sn]=group;tabs.querySelectorAll('button').forEach(b=>{const active=b.textContent===group;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});fields.forEach(f=>{if(!guide?.owned.has(f))f.hidden=groupOf(f)!==group;});if(guide)guide.host.hidden=group!==spotGuideGroup;if(group==='場所・距離'){document.body.classList.remove('panel-hidden');setTimeout(()=>leafletMap?.invalidateSize(),0);}}
   groups.forEach(group=>tabs.append(uiButton(group,()=>select(group))));
   form.querySelector('.record-form-head').after(tabs);
   fields.forEach(f=>{
@@ -355,7 +443,7 @@ function enhanceEditor(){
 
 const workspaceShowTab=showTab;
 showTab=function(key){
-  closeWorkspaceMenus();
+  stopSpotGuidePreview();closeWorkspaceMenus();
   if(workspace.ready&&!state.loaded){openConnection();return;}
   workspace.home=false;document.body.classList.remove('home-view');
   document.body.classList.toggle('config-preview-active',key==='config');
@@ -364,7 +452,7 @@ showTab=function(key){
   enhanceEditor();setTimeout(()=>leafletMap?.invalidateSize(),0);
 };
 const workspaceRenderTable=renderTable;
-renderTable=function(sn){workspaceRenderTable(sn);if(workspace.ready){enhanceEditor();}};
+renderTable=function(sn){if(sn==='spots')stopSpotGuidePreview();workspaceRenderTable(sn);if(workspace.ready){enhanceEditor();}};
 const workspaceAddRow=addRow;
 addRow=function(sn){workspace.recordTab[sn]='基本情報';workspace.search[sn]='';workspaceAddRow(sn);if(workspace.ready){enhanceSwitches(uiEl('ed-body'));syncWorkspaceChanges();}};
 const workspaceRenderCourses=renderCourses;

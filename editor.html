@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>まちあるきガイド — 編集ツール「エディター」</title>
-<link rel="stylesheet" href="editor-ui.css">
+<link rel="stylesheet" href="editor-ui.css?v=20261205-spot-guide">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -2371,7 +2371,7 @@ function mkRow(sn,schema,row,origRow,idx){
 function openSpotAudio(id){
   const idx=state.spots.findIndex(s=>s.spot_id===id);if(idx<0)return;
   selectedRow.spots=idx;tableViewMode.spots='form';
-  if(typeof workspace!=='undefined'){workspace.recordTab.spots='音声';workspace.search.spots='';if(workspace.inventoryMode)workspace.inventoryMode.spots=false;}
+  if(typeof workspace!=='undefined'){workspace.recordTab.spots='説明・音声';workspace.search.spots='';if(workspace.inventoryMode)workspace.inventoryMode.spots=false;}
   showTab('spots');showSpotMap(state.spots[idx]);
   const usage=[...new Set(state.course_spots.filter(cs=>cs.spot_id===id).map(cs=>cs.course_id))];
   if(usage.length>1)notify('このIDは複数コースで共用中です。方向ごとに変える場合は「別方向用に複製」を使ってください');
@@ -2713,17 +2713,17 @@ function mkPlayBtn(getUrl,label){
 }
 
 const editorPlayer=SpotMedia.createPlayer({probe:SpotMedia.probe,Audio,speech:window.speechSynthesis,Utterance:window.SpeechSynthesisUtterance,convert:driveUrl,
-  issue:reason=>notify(reason==='blocked'?'ブラウザが音声再生を許可していません':reason.startsWith('tts')?'この端末では読み上げできません。原稿でご確認ください':'素材を再生できないため代替を確認します')});
-function playAudio(url,label,btn){
+  issue:reason=>{if(currentPlayBtn?.dataset.previewSource==='file')return;notify(reason==='blocked'?'ブラウザが音声再生を許可していません':reason.startsWith('tts')?'この端末では読み上げできません。原稿でご確認ください':'素材を再生できないため代替を確認します');}});
+function playAudio(url,label,btn,onEnd){
   stopAudio();currentPlayBtn=btn;if(btn){btn.innerHTML='■ 停止';btn.classList.add('playing');}
   document.getElementById('ab-name').textContent=label;document.getElementById('audio-bar').classList.add('show');
-  editorPlayer.play(Array.isArray(url)?url:[url],url?.fallback||'',()=>stopAudio());
+  editorPlayer.play(Array.isArray(url)?url:[url],url?.fallback||'',result=>{stopAudio();onEnd?.(result);});
 }
 
 function stopAudio(){
   editorPlayer.stop();
   if(currentAudio){currentAudio.pause();currentAudio=null;}
-  if(currentPlayBtn){currentPlayBtn.innerHTML='▶ 再生';currentPlayBtn.classList.remove('playing');currentPlayBtn=null;}
+  if(currentPlayBtn){currentPlayBtn.textContent=currentPlayBtn.dataset.idleText||'▶ 再生';currentPlayBtn.classList.remove('playing');currentPlayBtn=null;}
   document.getElementById('audio-bar').classList.remove('show');
   document.getElementById('ab-fill').style.width='0';
 }
@@ -3218,6 +3218,6 @@ function loadGoogleFont(name){
 }
 
 </script>
-<script src="editor-ui.js?v=20261110-audio"></script>
+<script src="editor-ui.js?v=20261205-spot-guide"></script>
 </body>
 </html>
