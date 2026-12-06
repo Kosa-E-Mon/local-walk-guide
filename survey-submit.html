@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <script src="spot-media.js?v=20261110-audio"></script>
+<script src="survey-assignments-v03.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#FFFFFF">
@@ -164,7 +165,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
 </head>
 <body>
 <div class="hdr">
-  <div class="hdr-title">📍 サーベイヤー <small>提出専用・先行</small></div>
+  <div class="hdr-title">📍 サーベイヤー <small>提出専用・試作 0.3</small></div>
   <a class="policy-link" href="./privacy.html#editor" target="_blank" rel="noopener">プライバシー</a>
   <div class="gps-pill" id="gps-pill"><div class="gps-dot"></div><span id="gps-txt">GPS待機</span></div>
 </div>
@@ -177,6 +178,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
 </div>
 
 <div class="content">
+<div class="sett-g" style="padding:.6rem 1rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.55rem;background:#EEF7F3"><strong id="field-current-assignment">今回の調査</strong><button type="button" class="btn-a green" id="field-assignment-new-top">新しい調査を始める</button></div>
 
 <!-- ========== スポット ========== -->
 <div class="screen active" id="screen-spot">
@@ -272,6 +274,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
 
   <p class="form-label">この端末に下書きを保存します。スプレッドシートには送信しません。</p>
   <button class="btn-submit" onclick="submitSpot()">💾 スポットを端末に保存</button>
+  <button type="button" class="btn-submit" id="field-submit-from-spot">提出へ進む</button>
   <div class="form-end"></div>
 </div>
 
@@ -363,13 +366,15 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
 
   <p class="form-label">この端末に下書きを保存します。スプレッドシートには送信しません。</p>
   <button class="btn-submit" onclick="submitFac()">💾 施設を端末に保存</button>
+  <button type="button" class="btn-submit" id="field-submit-from-fac">提出へ進む</button>
   <div class="form-end"></div>
 </div>
 
 <!-- ========== 履歴 ========== -->
 <div class="screen" id="screen-hist">
-  <div class="sec-hdr" style="margin-bottom:10px;">端末の下書き・同期したデータ</div>
-  <div class="sett-g"><h2 class="sec-hdr">運営へ提出</h2><p>スポット・写真・コース計測をまとめてJSONで保存します。施設の下書きは端末に残ります。</p><label for="field-area">地区</label><input id="field-area" class="field-in" maxlength="100" placeholder="例：増田"><label for="field-team">班</label><input id="field-team" class="field-in" maxlength="100" placeholder="例：A班"><button type="button" class="btn-a primary" id="field-export">調査結果JSONを保存</button><p class="st-msg show info" role="status" id="field-export-status">シートには書き込みません。</p></div>
+  <div class="sec-hdr" style="margin-bottom:10px;">今回の調査の下書き・参照データ</div>
+  <div class="sett-g"><h2 class="sec-hdr">この端末の調査</h2><label for="field-assignment-picker">保存済みの調査</label><select id="field-assignment-picker" class="field-in"></select><div class="sett-row"><button id="field-assignment-open" type="button" class="btn-a">選んだ調査を開く</button><button id="field-assignment-new" type="button" class="btn-a green">新しい調査を始める</button></div><button id="field-assignment-carry" type="button" class="btn-a" hidden>旧版の下書きを別の調査へコピー</button><p id="field-assignment-status" role="status">新しく始めても前の調査は消えません。引き継ぎは明示して選びます。</p></div>
+  <div class="sett-g"><h2 class="sec-hdr" id="field-submit-heading" tabindex="-1">運営へ提出</h2><p>今回のスポット・写真・コース計測を1ファイルにします。保存後、メール等でファイルを選んで添付してください。この画面から自動送信しません。施設の下書きは端末に残ります。</p><label for="field-area">地区</label><input id="field-area" class="field-in" maxlength="100" placeholder="例：増田"><label for="field-team">班</label><input id="field-team" class="field-in" maxlength="100" placeholder="例：A班"><button type="button" class="btn-a primary" id="field-export">調査結果JSONをダウンロード</button><p class="st-msg show info" role="status" id="field-export-status">シートには書き込みません。</p></div>
   <div id="hist-list"></div>
 </div>
 
@@ -392,12 +397,12 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);max-width:48
   <div class="sec-hdr">データ管理</div>
   <div class="sett-g">
     <div style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.8;">
-      このアプリのローカルデータのみ削除。スプレッドシートには影響しません。
+      今回の調査のローカルデータのみ削除。前の調査やスプレッドシートには影響しません。
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn-a danger" onclick="clearData('spots')">スポット削除</button>
       <button class="btn-a danger" onclick="clearData('facilities')">施設削除</button>
-      <button class="btn-a danger" onclick="clearData('all')">全削除</button>
+      <button class="btn-a danger" onclick="clearData('all')">今回のスポット・施設を削除</button>
     </div>
   </div>
 </div>
@@ -524,6 +529,7 @@ function setCoords(p,lat,lng,acc){
   c.className='coord-box has';
   c.innerHTML='<div>'+lat.toFixed(6)+', '+lng.toFixed(6)+'</div><div class="coord-sub">精度: ±'+acc+'m</div>';
   initMap(p,lat,lng);
+  window.SurveyAssignments.saveForms();
 }
 
 // =========================================================
@@ -565,6 +571,7 @@ function initMap(p,lat,lng){
     c.className='coord-box has';
     c.innerHTML='<div>'+pos.lat.toFixed(6)+', '+pos.lng.toFixed(6)+'</div><div class="coord-sub">📌 ドラッグで微調整済み</div>';
     updDist(p);
+    window.SurveyAssignments.saveForms();
   });
 
   if(p==='s'){
@@ -757,7 +764,7 @@ async function submitSpot(){
   S.edit=null;
   updBadge();
   toast('「'+name+'」を端末に保存しました。シートは未変更です。','ok',5500);
-  resetForm('s'); showTab('spot');
+  resetForm('s'); window.SurveyAssignments.saveForms(); showTab('spot');
 }
 
 async function submitFac(){
@@ -786,7 +793,7 @@ async function submitFac(){
   S.edit=null;
   updBadge();
   toast('「'+name+'」を端末に保存しました。シートは未変更です。','ok',5500);
-  resetForm('f'); showTab('hist');
+  resetForm('f'); window.SurveyAssignments.saveForms(); showTab('hist');
 }
 
 function resetForm(p){
@@ -830,7 +837,7 @@ function upsertLocalDraft(rows,key,id,row){
 }
 function saveLocalSurveyRows(sheet,rows){
   try{
-    localStorage.setItem('sv_'+sheet,JSON.stringify(rows));
+    window.SurveyAssignments.set(sheet,JSON.stringify(rows));
     S[sheet]=rows;
     return true;
   }catch{
@@ -1007,8 +1014,8 @@ function splitC(l){
   r.push(c); return r;
 }
 function lsg(k,v){
-  if(v!==undefined){try{localStorage.setItem('sv_'+k,v);}catch(e){}return;}
-  try{return localStorage.getItem('sv_'+k);}catch(e){return null;}
+  if(v!==undefined){try{window.SurveyAssignments.set(k,v);}catch(e){toast('端末に保存できませんでした','err');}return;}
+  return window.SurveyAssignments.get(k);
 }
 function lsj(k,v){
   if(v!==undefined){lsg(k,JSON.stringify(v));return;}
@@ -1025,7 +1032,7 @@ function toast(msg,type='',dur=3000){
 init();
 </script>
 <script src="survey-tracker.js"></script>
-<script src="survey-submit-course.js?v=20261206-submit"></script>
-<script src="survey-submission.js?v=20261206-submit"></script>
+<script src="survey-submit-course-v03.js"></script>
+<script src="survey-submission-v03.js"></script>
 </body>
 </html>
